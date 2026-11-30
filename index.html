@@ -1,0 +1,240 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Survey Lab</title>
+<link rel="stylesheet" href="styles.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js"}}</script>
+<header class="app-header">
+    <a class="brand" href="./" aria-label="Survey Lab 首頁"><span class="brand-icon" aria-hidden="true"></span><div>Survey Lab<small>數位析量工作台</small></div></a>
+    <nav aria-label="操作流程"><button class="stage current" data-section="model-section" data-status="pending"><span class="stage-copy"><span class="stage-name"><i>1</i> 開啟案例</span><span class="stage-status" aria-hidden="true"></span></span></button><button class="stage" data-section="direction-section" data-status="pending"><span class="stage-copy"><span class="stage-name"><i>2</i> 咬合平面與零傾斜</span><span class="stage-status" aria-hidden="true"></span></span></button><button class="stage" data-section="region-section" data-status="pending"><span class="stage-copy"><span class="stage-name"><i>3</i> 設計需求標記</span><span class="stage-status" aria-hidden="true"></span></span></button><button class="stage" data-section="search-section" data-status="pending"><span class="stage-copy"><span class="stage-name"><i>4</i> 方向評估</span><span class="stage-status" aria-hidden="true"></span></span></button><button class="stage" data-section="guide-section" data-status="pending"><span class="stage-copy"><span class="stage-name"><i>5</i> 導引面修形</span><span class="stage-status" aria-hidden="true"></span></span></button><button class="stage" data-section="final-section" data-status="pending"><span class="stage-copy"><span class="stage-name"><i>6</i> 鎖定與導板</span><span class="stage-status" aria-hidden="true"></span></span></button></nav>
+    <span class="local-badge"><span></span> 本機處理</span>
+  </header>
+  <main class="workspace">
+    <aside class="left-panel">
+      <div class="panel-heading"><h1>操作流程</h1><button id="workflow-lock" class="workflow-lock" hidden>方向已鎖定 · 前往解除</button></div>
+      <div class="workflow-content" id="workflow-content">
+      <section class="panel-section" id="model-section">
+        <h2><span class="step">1</span> 開啟案例</h2>
+        <div class="case-controls">
+          <strong>接續既有案例</strong>
+          <button id="load-case" class="button secondary">讀取案例檔 .rpdcase</button>
+          <button id="restore-case" class="button secondary" hidden>恢復上次暫存</button>
+          <input id="case-file" type="file" accept=".rpdcase,.zip" hidden>
+          <p class="hint">接續先前保存的分析與標記。</p>
+          <div class="case-choice-divider"><span>或開啟新案例</span></div>
+          <label class="upload" id="drop-zone" for="file-input"><span class="upload-icon" aria-hidden="true">↥</span><strong>匯入新模型 STL</strong><span>選擇或拖入檔案 · 最大 100 MB</span><input type="file" id="file-input" accept=".stl" aria-label="匯入 STL 模型"></label>
+        </div>
+        <p id="case-status" class="case-status" role="status">請讀取案例檔或匯入新模型。</p>
+        <div class="model-card"><span class="file-icon">3D</span><div><strong id="model-name">尚未載入模型</strong></div><span class="loaded-dot" id="model-loaded" hidden></span></div>
+        <details class="technical-details" id="model-settings"><summary>模型尺寸與其他設定</summary>
+        <p class="hint" id="dimensions">—</p>
+        <label class="field-label" for="unit-scale">STL 單位換算 <span>1 單位 =</span></label>
+        <div class="input-unit"><input id="unit-scale" type="number" min="0.0001" max="1000" step="any" value="1"><span>mm</span><button id="apply-scale" title="套用尺寸換算">套用</button></div>
+        <p class="hint">請確認模型尺寸。變更單位會清除目前分析與標記。</p>
+        <p class="hint" id="model-meta">—</p>
+        <details class="technical-details"><summary>示範與校驗模型</summary><div class="demo-buttons"><button id="demo-button" class="text-button">合成牙弓</button><span>·</span><button id="calibration-button" class="text-button">已知尺寸校驗模型</button></div></details>
+        <button id="reset-case" class="button secondary" disabled>重設整個案例</button>
+        </details>
+      </section>
+      <section class="panel-section" id="direction-section" hidden>
+        <h2><span class="step">2</span> 咬合平面與零傾斜</h2>
+        <p class="helper">標定咬合平面。垂直於咬合平面的方向就是零傾斜，之後的傾斜與檢核都以它為基準。</p>
+        <div class="plane-record"><strong>咬合參考平面</strong><p id="occlusal-saved" class="hint"></p><button id="save-view-plane" class="button secondary" data-planner-control>以目前視角標定咬合平面</button><button id="return-plane" class="button secondary" data-planner-control disabled>回看已保存的咬合平面</button></div>
+        <details class="occlusal-controls">
+          <summary>咬合方向輔助</summary>
+          <div class="two-buttons"><button id="estimate-occlusal" data-planner-control>估計咬合方向</button><button id="pick-occlusal" data-planner-control>選三點定平面</button></div>
+          <p class="hint">幾何粗估需人工確認；也可選左右後牙與前方的咬合參考點。</p>
+          <div id="occlusal-proposal" hidden><p id="occlusal-hint" class="hint" role="status"></p><p class="hint">金色虛線為參考平面，箭頭指向置入側。</p><div class="two-buttons"><button id="preview-occlusal" data-planner-control>預覽參考視角</button><button id="flip-occlusal" data-planner-control>翻轉方向</button></div><button id="save-occlusal" class="button secondary" data-planner-control>保存咬合平面並對正視角</button><div class="two-buttons"><button id="cancel-occlusal" data-planner-control hidden>取消選點</button><button id="hide-occlusal" data-planner-control>隱藏輔助標記</button></div></div>
+        </details>
+        <button id="set-direction" class="button primary" disabled>建立零傾斜基準並分析</button>
+        <p id="evaluation-hint" class="hint">先標定咬合平面，再建立零傾斜基準。</p>
+        <div class="arch-frame">
+          <strong>牙弓方位</strong>
+          <p class="hint">標定後，傾斜會以前傾、後傾與左右側傾顯示，並可用這兩個角度調整方向。</p>
+          <button id="pick-anterior" class="button secondary" data-planner-control disabled>點選前牙中線位置</button>
+          <label class="field-label" for="arch-select">上下顎</label>
+          <select id="arch-select" disabled><option value="">未指定</option><option value="upper">上顎</option><option value="lower">下顎</option></select>
+          <p id="arch-frame-status" class="hint" role="status"></p>
+        </div>
+      </section>
+      <section class="panel-section" id="region-section" hidden>
+        <h2><span class="step">3</span> 設計需求標記</h2>
+        <p class="helper">把設計需要的牙面與組織範圍畫出來，並指定類型。右側檢核表會列出每一區在目前方向與零傾斜下的讀數。導引面的修磨平面在步驟 5 決定。</p>
+        <button id="add-region" class="button secondary" data-planner-control>＋ 新增區域</button>
+        <button id="outline-region" class="button secondary" data-planner-control disabled>圈選範圍</button>
+        <p class="brush-size"><strong>圈選</strong>：在模型上依序點選邊界（點一下是選點，按住拖曳是旋轉，可以轉到另一面繼續點），點回起點完成。框線貼著牙面並保留，可用左鍵拖曳框線或角點修正。<br><strong>筆刷</strong>：Alt＋左鍵塗抹，Alt＋右鍵擦除，半徑 0.5 mm，適合修邊。</p>
+        <div class="two-buttons"><button id="undo-region" data-planner-control>復原上一筆</button><button id="clear-region" data-planner-control>清空選取區域</button></div>
+        <div id="region-list"></div>
+        <button id="save-current-region" class="button primary" data-planner-control disabled>儲存目前區域</button>
+        <p class="hint">儲存後保留目前視角，並更新右側檢核表。</p>
+        <details class="technical-details" id="region-data-tools"><summary>區域資料工具</summary><p class="hint">完整案例已包含區域標記；也可單獨備份或讀取區域資料。</p>
+        <div class="two-buttons"><button id="save-regions" data-planner-control>儲存區域 JSON</button><button id="load-regions" data-planner-control>讀回區域</button></div><input id="region-file" type="file" accept=".json" hidden>
+        <p class="hint">區域資料須搭配相同模型與尺寸。</p></details>
+      </section>
+      <section class="panel-section" id="search-section" hidden>
+        <h2><span class="step">4</span> 方向評估</h2>
+        <p class="helper">從零傾斜開始。先以修形滿足需求，不足時才小幅傾斜；每次調整後右側檢核表會更新。</p>
+        <div class="tilt-panel">
+          <div class="tilt-heading"><strong>目前傾斜</strong><span id="tilt-readout" role="status">尚未分析</span></div>
+          <div class="tilt-row"><span>前後傾</span><button data-tilt-axis="anterior" data-step="-1" aria-label="後傾 1 度">後 1°</button><button data-tilt-axis="anterior" data-step="-0.1" aria-label="後傾 0.1 度">後 0.1°</button><button data-tilt-axis="anterior" data-step="0.1" aria-label="前傾 0.1 度">前 0.1°</button><button data-tilt-axis="anterior" data-step="1" aria-label="前傾 1 度">前 1°</button></div>
+          <div class="tilt-row"><span>側傾</span><button data-tilt-axis="lateral" data-step="-1" aria-label="左側傾 1 度">左 1°</button><button data-tilt-axis="lateral" data-step="-0.1" aria-label="左側傾 0.1 度">左 0.1°</button><button data-tilt-axis="lateral" data-step="0.1" aria-label="右側傾 0.1 度">右 0.1°</button><button data-tilt-axis="lateral" data-step="1" aria-label="右側傾 1 度">右 1°</button></div>
+          <p id="tilt-hint" class="hint"></p>
+          <button id="return-zero" class="button secondary" disabled>回到零傾斜並分析</button>
+        </div>
+        <div class="initial-reference"><strong>搜尋基準</strong><p id="initial-state" role="status"></p></div>
+        <details class="search-options"><summary>搜尋設定</summary>
+        <label class="field-label" for="search-cone">搜尋角度範圍 <span>± 度</span></label><input class="planner-number" id="search-cone" type="number" min="1" max="60" step="1" value="10" data-planner-control>
+        <label class="field-label" for="search-tolerance">目標容許誤差 <span>± mm</span></label><input class="planner-number" id="search-tolerance" type="number" min="0.005" max="0.25" step="0.005" value="0.05" data-planner-control>
+        <label class="field-label" for="search-quality">搜尋精細度</label><select id="search-quality" data-planner-control><option value="fast">快速</option><option value="fine" selected>精細</option></select>
+        </details>
+        <button id="optimize-regions" class="button primary" data-planner-control>搜尋符合需求的方向</button>
+        <p id="search-readiness" class="hint" role="status">請先完成步驟 2 的零傾斜基準分析。</p>
+        <div id="optimization-progress" hidden><p id="optimization-message" role="status">準備搜尋…</p><progress id="optimization-bar" value="0" max="100"></progress><button id="cancel-optimization">取消搜尋</button></div>
+        <div id="optimization-results"></div>
+        <div class="manual-section" id="manual-section">
+        <details class="precision-controls" id="manual-adjustment">
+          <summary>依畫面旋轉／方向數值 <span>進階操作</span></summary>
+          <p class="hint">相對目前畫面旋轉評估方向；每次點按後自動重新分析。</p>
+          <label class="field-label" for="rotation-step">每次旋轉角度 <span>度</span></label>
+          <input id="rotation-step" type="number" min="0.01" max="180" step="0.01" value="0.1" inputmode="decimal">
+          <div class="rotation-row"><span>上下</span><button data-rotate-axis="pitch" data-sign="-1" aria-label="上下旋轉減少">−</button><button data-rotate-axis="pitch" data-sign="1" aria-label="上下旋轉增加">＋</button></div>
+          <div class="rotation-row"><span>左右</span><button data-rotate-axis="yaw" data-sign="-1" aria-label="左右旋轉減少">−</button><button data-rotate-axis="yaw" data-sign="1" aria-label="左右旋轉增加">＋</button></div>
+          <div class="rotation-row"><span>平面</span><button data-rotate-axis="roll" data-sign="-1" aria-label="平面旋轉減少">−</button><button data-rotate-axis="roll" data-sign="1" aria-label="平面旋轉增加">＋</button></div>
+          <p class="hint">無慣性。Shift＋左鍵拖曳以十分之一速度微調。</p>
+          <p id="view-difference" class="view-difference">分析後顯示視角偏差</p>
+          <button id="evaluate-view" class="button secondary" disabled>以目前視角分析方向</button>
+          <div class="direction-state" id="direction-state"><span class="state-dot"></span><strong>目前評估方向 · 尚未分析</strong></div>
+          <div class="direction-values"><div><span>X</span><b id="dir-x">—</b></div><div><span>Y</span><b id="dir-y">—</b></div><div><span>Z</span><b id="dir-z">—</b></div></div>
+          <div class="two-buttons"><button id="return-direction" disabled>回到評估視角</button><button id="flip-direction" disabled>評估反向</button></div>
+          <details class="technical-details direction-records"><summary>方向數值</summary><p id="baseline-direction-text" class="hint"></p><p id="initial-axis" hidden></p><p id="final-axis" class="hint"></p><p id="initial-view-status" class="hint"></p></details>
+        </details>
+        </div>
+      </section>
+      <section class="panel-section" id="guide-section" hidden>
+        <h2><span class="step">5</span> 導引面修形</h2>
+        <p class="helper">方向找到後，替每個導引面定出修磨平面。平面與置入方向平行；回步驟 4 改變方向時，平面會跟著對齊。</p>
+        <div id="prep-list" class="prep-list"></div>
+        <div id="prep-controls" class="prep-controls" hidden>
+          <strong id="prep-target" class="prep-target"></strong>
+          <div class="two-buttons"><button id="prep-pick">拉線定平面</button><button id="prep-remove" disabled>移除平面</button></div>
+          <div class="prep-offset"><span>平面深度</span><button data-prep-offset="-0.05" aria-label="平面外移 0.05 毫米" title="外移 0.05 mm">外</button><input id="prep-offset-slider" type="range" step="0.05" value="0" aria-label="平面深度：往右是往牙齒內移" disabled><button data-prep-offset="0.05" aria-label="平面內移 0.05 毫米" title="內移 0.05 mm">內</button></div>
+          <p id="prep-hint" class="hint" role="status"></p>
+        </div>
+        <div class="prep-detail" id="prep-section" hidden>
+          <dl class="prep-readings">
+            <div><dt>平面位置</dt><dd id="prep-offset-value">—</dd></div>
+            <div><dt>最大修磨深度</dt><dd id="prep-max-cut">—</dd></div>
+            <div><dt>導引面高度 <small id="prep-height-range"></small></dt><dd id="prep-height">—</dd></div>
+            <div><dt>導引面寬度</dt><dd id="prep-width">—</dd></div>
+            <div><dt>平面以下剩餘最大倒凹</dt><dd id="prep-residual">—</dd></div>
+          </dl>
+          <svg id="prep-section-view" viewBox="0 0 300 230" role="img" aria-label="垂直於修磨平面的牙齒截面"></svg>
+          <label class="field-label" for="prep-section-position">截面位置 <span>沿拉線移動</span></label>
+          <input id="prep-section-position" type="range" min="0" max="100" step="1" value="50" disabled>
+          <p class="hint">截面左側為牙齒，直線為修磨平面，紅色為會被磨除的部分。預設停在修磨最深處。</p>
+          <button id="prep-analyse" class="button primary" disabled>重新分析</button>
+          <p id="prep-analyse-hint" class="hint" role="status"></p>
+        </div>
+      </section>
+      <section class="panel-section final-section" id="final-section" hidden>
+        <h2><span class="step">6</span> 鎖定與導板</h2>
+        <p class="helper">畫出導板要蓋住的範圍，鎖定方向，再產生導板並匯出。解除鎖定後可繼續調整。</p>
+        <div class="cover-panel">
+          <span class="final-action-label">1 · 導板覆蓋範圍</span>
+          <p class="hint">畫出導板要蓋住的牙面：支台牙的咬合面與要修磨的面，加上鄰牙咬合面以利就位。不做導板可以略過。</p>
+          <button id="add-cover" class="button secondary" data-planner-control>＋ 新增覆蓋範圍</button>
+          <div id="cover-list"></div>
+          <button id="outline-cover" class="button secondary" data-planner-control disabled>圈選覆蓋範圍</button>
+          <button id="save-cover-region" class="button secondary" data-planner-control disabled>儲存覆蓋範圍</button>
+          <p class="hint">圈選：在模型上依序點選邊界（點一下是選點，按住拖曳是旋轉，可以轉到另一面繼續點），點回起點完成。框線貼著牙面並保留，導板就從框線內的範圍產生；要修正時用左鍵拖曳框線或角點。鎖定後不能修改。</p>
+        </div>
+        <p id="final-state" class="final-state" role="status">尚未鎖定置入方向</p><p id="final-difference" class="hint"></p>
+        <div class="final-main-actions">
+          <span class="final-action-label">2 · 鎖定方向</span>
+          <button id="confirm-final" class="button primary" disabled>鎖定置入方向</button>
+          <span class="final-action-label">3 · 匯出模型與方向</span>
+          <button id="export-model" class="button secondary" disabled>↓ 匯出原模型＋置入方向指標</button>
+          <p class="hint">箭頭尖端代表已鎖定的置入方向，單位為 mm。</p>
+          <button id="export-prepared" class="button secondary" hidden disabled>↓ 匯出模擬修磨後的模型</button>
+        </div>
+        <div class="shell-panel">
+          <span class="final-action-label">4 · 修形導板</span>
+          <p class="hint">依鎖定的方向，在覆蓋範圍上產生可列印的 shell，並以步驟 5 的修磨平面切割。戴上後，凸出切面的齒質就是要修掉的部分。</p>
+          <div class="shell-fields">
+            <label class="field-label" for="shell-thickness">厚度 <span>mm</span></label><input id="shell-thickness" type="number" min="1" max="4" step="0.1" value="2" inputmode="decimal">
+            <label class="field-label" for="shell-gap">與牙面間隙 <span>mm</span></label><input id="shell-gap" type="number" min="0" max="0.3" step="0.01" value="0.08" inputmode="decimal">
+            <label class="field-label" for="shell-cell">精細度 <span>格距</span></label><select id="shell-cell"><option value="0.15">快速 · 0.15 mm</option><option value="0.1" selected>標準 · 0.10 mm</option><option value="0.075">精細 · 0.075 mm</option></select>
+          </div>
+          <button id="shell-build" class="button primary" disabled>產生導板</button>
+          <p id="shell-readiness" class="hint" role="status"></p>
+          <div id="shell-working" hidden><p id="shell-message" role="status">準備產生導板…</p><progress id="shell-progress" value="0" max="100"></progress><button id="shell-cancel">取消</button></div>
+          <p id="shell-summary" class="hint" hidden></p>
+          <label class="toggle" id="shell-toggle" hidden><span>顯示導板</span><input id="show-shell" type="checkbox" checked><span class="switch"></span></label>
+          <button id="shell-export" class="button secondary" disabled>↓ 匯出導板 STL</button>
+        </div>
+        <div class="final-case-action">
+          <span class="final-action-label">儲存完整案例</span>
+          <button id="save-case" class="button secondary" disabled>儲存案例檔 .rpdcase</button>
+          <p class="hint">保留模型、方向與標記，可隨時存檔接續分析。</p>
+        </div>
+      </section>
+      <nav class="workflow-navigation" aria-label="步驟切換"><button id="workflow-previous" disabled>上一步</button><span id="workflow-position" role="status" aria-label="目前步驟">1 / 6</span><button id="workflow-next">下一步</button></nav>
+      <div class="privacy-note">模型留在此裝置，分析不需上傳。</div>
+      </div>
+    </aside>
+    <section class="viewer-panel" aria-label="正交 3D 模型檢視器">
+      <div id="viewport" tabindex="0" aria-label="3D 模型：左鍵自由旋轉、Shift 加左鍵精細旋轉、滾輪縮放、右鍵或中鍵平移；Alt 加左鍵塗抹、Alt 加右鍵擦除目前區域"></div>
+      <div id="viewer-empty" class="viewer-empty"><strong>開啟案例，開始分析</strong><span>請從左側讀取案例檔或匯入 STL 模型。</span></div>
+      <div class="viewer-tilt" id="viewer-tilt" hidden></div>
+      <div class="view-presets" aria-label="模型視角"><button id="initial-view" title="正對咬合面（零傾斜），不重新分析" hidden disabled>咬合面</button><button data-view="front" title="從正前方看" hidden>正面</button><button data-view="right" title="從病人右側看" hidden>右側</button><button data-view="left" title="從病人左側看" hidden>左側</button><button id="direction-view" title="沿目前評估的置入方向看，不重新分析" hidden>置入方向</button><button id="fit-view" title="模型置中並重設縮放，保留目前角度">模型置中</button></div>
+      <div class="viewer-task" id="viewer-task" role="status" hidden></div>
+      <div class="viewer-tag" id="viewer-tag" hidden>合成示範 · 非患者模型</div>
+      <div class="legend" id="legend" hidden>
+        <div><strong id="legend-title">倒凹量分級</strong><span id="legend-unit">inch</span></div>
+        <div id="band-legend"><div class="band-gradient"><i></i><i></i><i></i><i></i></div><div class="band-ticks"><span>&lt;0.01</span><span>0.01–0.02</span><span>0.02–0.03</span><span>≥0.03</span></div></div>
+        <div id="continuous-legend" hidden><div class="gradient"></div><div class="legend-ticks"><span>0</span><span id="tick-1">0.25</span><span id="tick-2">0.50</span><span id="tick-3">0.75</span><span id="tick-4">≥1.00</span></div></div>
+        <div class="line-legend" id="line-legend"><span id="initial-survey-key"><i class="survey-swatch"></i>基準析量線</span><span id="current-survey-key"><i class="final-swatch"></i>目前析量線</span></div>
+      </div>
+      <div class="prep-compare" id="prep-compare" role="group" aria-label="模擬修磨前後" hidden><button data-prep-view="after" class="active" aria-pressed="true" title="顯示模擬修磨後的模型">修磨後</button><button data-prep-view="before" aria-pressed="false" title="顯示修磨前的原始模型；顏色與量測仍是修磨後的分析結果">修磨前</button></div>
+      <div class="viewer-help"><span>↔ 左鍵自由旋轉</span><span>Shift 微調</span><span>⌕ 滾輪縮放</span><span id="pan-help">✥ 右鍵平移</span><span id="region-mode-hint" role="status">Alt＋左鍵塗抹／右鍵擦除</span><span id="pick-help">分析後點選量測</span></div>
+      <div class="analysis-overlay" id="analysis-overlay" hidden><div class="spinner"></div><strong id="analysis-message">建立分析座標…</strong><progress id="analysis-progress" max="100" value="0"></progress><button id="cancel-analysis">取消分析</button></div>
+      <div class="drag-overlay" id="drag-overlay" hidden>放開以讀取 STL 模型或完整案例</div>
+    </section>
+    <aside class="right-panel">
+      <div class="panel-heading"><h2>需求檢核</h2><p id="result-status">設定方向後顯示量測結果</p></div>
+      <section class="panel-section checklist-section" id="checklist">
+        <div class="checklist-tilt"><span id="checklist-tilt">尚未分析</span><span id="checklist-summary" class="checklist-summary"></span></div>
+        <p id="checklist-warning" class="checklist-warning" role="status" hidden></p>
+        <p id="checklist-empty" class="hint">在步驟 3 標記固位端、導引面與通道後，這裡會列出每一區是否符合，以及不符合時的處理方式。</p>
+        <div id="checklist-rows" class="checklist-rows" role="list"></div>
+      </section>
+      <section class="panel-section results-section">
+        <h2>顯示</h2>
+        <label class="toggle"><span><i class="line-swatch survey-swatch"></i>基準析量線</span><input id="show-initial-survey" type="checkbox" checked disabled><span class="switch"></span></label>
+        <label class="toggle"><span><i class="line-swatch final-swatch"></i>目前析量線</span><input id="show-current-survey" type="checkbox" checked disabled><span class="switch"></span></label>
+        <label class="toggle"><span>倒凹色階</span><input id="show-heat" type="checkbox" checked disabled><span class="switch"></span></label>
+        <label class="toggle"><span>評估方向箭頭</span><input id="show-arrow" type="checkbox" checked disabled><span class="switch"></span></label>
+        <label class="field-label" for="color-mode">色階分布</label><select id="color-mode"><option value="bands" selected>倒凹分級 · 0.01 / 0.02 / 0.03 inch</option><option value="continuous">連續色階 · mm</option></select>
+        <div id="continuous-controls" hidden><label class="field-label" for="color-max">色階上限 <span>mm</span></label><select id="color-max"><option value="0.5">0.50 mm</option><option value="1" selected>1.00 mm</option><option value="2">2.00 mm</option><option value="5">5.00 mm</option></select></div>
+        <p class="hint">基準線對應零傾斜；色階與單點量測對應目前評估方向。</p>
+      </section>
+      <section class="panel-section probe-section">
+        <h2>單點檢查</h2>
+        <div id="probe-empty" class="empty-state"><p>分析完成後，點選模型表面查看局部倒凹與量測剖面。</p></div>
+        <div id="probe-result" hidden><div class="probe-value"><strong id="point-depth">—</strong><span>mm</span></div><p id="point-state" class="hint"></p><details class="technical-details"><summary>查看量測剖面</summary><svg id="profile" viewBox="0 0 248 150" role="img" aria-label="取樣點至可通過邊界的方向剖面"></svg><div class="profile-key"><span><i></i>遮擋包絡</span><span><i></i>橫向量測</span></div><p class="hint">橫向量測方向垂直於置入軸。</p></details></div>
+      </section>
+      <section class="panel-section analysis-settings">
+        <details class="technical-details" id="analysis-settings"><summary>分析設定</summary>
+        <label class="field-label" for="quality">分析精細度</label>
+        <select id="quality"><option value="384">快速</option><option value="768" selected>標準</option><option value="1280">精細</option></select>
+        <p class="hint">提高精細度後，請重新分析。</p>
+        <button id="reanalyze" class="button secondary" disabled>重新分析評估方向</button>
+        </details>
+      </section>
+      <section class="method-note"><p class="measurement-note">量測為近似值，請搭配模型與接觸位置檢查。</p><details class="technical-details" id="analysis-information"><summary>說明與進階工具</summary><h3>量測方法與限制</h3><p>量測垂直於置入軸的橫向倒凹，包含鄰牙與模型底座的遮擋；尚未區分牙齒。導引面的修磨量取標記範圍內最深的倒凹，請只標記預定平行的高度。</p><p id="precision-note">模型尺寸、取樣間距與網格品質會影響結果。</p><details class="global-stats"><summary>整體模型統計</summary><div class="result-stat"><span>表面取樣最大倒凹</span><div><strong id="max-depth">—</strong><small>mm</small></div></div><div class="mini-stats"><div><span>倒凹表面占比</span><strong id="undercut-ratio">—</strong></div><div><span>平面格距</span><strong id="grid-size">—</strong></div></div></details><button id="export-result" class="text-button" disabled>匯出分析資料 JSON</button><p class="app-version">Survey Lab · 研究用原型</p></details></section>
+    </aside>
+  </main>
+  <footer class="statusbar"><span><i></i> <span id="status-text" role="status" aria-live="polite">正在準備工作台</span></span></footer>
+  <div id="toast" role="status" aria-live="polite" hidden></div>
+  <noscript>請啟用 JavaScript 以使用 3D 檢視器。</noscript>
+  <script type="module" src="src/app.js"></script>
+
+</body></html>
