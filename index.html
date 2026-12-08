@@ -138,7 +138,7 @@
       </section>
       <section class="panel-section final-section" id="final-section" hidden>
         <h2><span class="step">6</span> 鎖定與導板</h2>
-        <p class="helper">畫出導板要蓋住的範圍，鎖定方向，再產生導板並匯出。解除鎖定後可繼續調整。</p>
+        <p class="helper">畫出導板要蓋住的範圍，先產生未切割的導板，對照它調整修磨平面的高度與寬度，再鎖定方向、切割導板並匯出。解除鎖定後可繼續調整。</p>
         <div class="cover-panel">
           <span class="final-action-label">1 · 導板覆蓋範圍</span>
           <p class="hint">畫出導板要蓋住的牙面：支台牙的咬合面與要修磨的面，加上鄰牙咬合面以利就位。不做導板可以略過。</p>
@@ -148,29 +148,37 @@
           <button id="save-cover-region" class="button secondary" data-planner-control disabled>儲存覆蓋範圍</button>
           <p class="hint">圈選：在模型上依序點選邊界（點一下是選點，按住拖曳是旋轉，可以轉到另一面繼續點），點回起點完成。框線貼著牙面並保留，導板就從框線內的範圍產生；要修正時用左鍵拖曳框線或角點。鎖定後不能修改。</p>
         </div>
-        <p id="final-state" class="final-state" role="status">尚未鎖定置入方向</p><p id="final-difference" class="hint"></p>
-        <div class="final-main-actions">
-          <span class="final-action-label">2 · 鎖定方向</span>
-          <button id="confirm-final" class="button primary" disabled>鎖定置入方向</button>
-          <span class="final-action-label">3 · 匯出模型與方向</span>
-          <button id="export-model" class="button secondary" disabled>↓ 匯出原模型＋置入方向指標</button>
-          <p class="hint">箭頭尖端代表已鎖定的置入方向，單位為 mm。</p>
-          <button id="export-prepared" class="button secondary" hidden disabled>↓ 匯出模擬修磨後的模型</button>
-        </div>
         <div class="shell-panel">
-          <span class="final-action-label">4 · 修形導板</span>
-          <p class="hint">依鎖定的方向，在覆蓋範圍上產生可列印的 shell，並以步驟 5 的修磨平面切割。戴上後，凸出切面的齒質就是要修掉的部分。</p>
+          <span class="final-action-label">2 · 產生導板（未切割）</span>
+          <p class="hint">依目前評估的方向，在覆蓋範圍上產生完整的導板，還不切割。用它來看修磨平面要拉多高、多寬。</p>
           <div class="shell-fields">
             <label class="field-label" for="shell-thickness">厚度 <span>mm</span></label><input id="shell-thickness" type="number" min="1" max="4" step="0.1" value="2" inputmode="decimal">
             <label class="field-label" for="shell-gap">與牙面間隙 <span>mm</span></label><input id="shell-gap" type="number" min="0" max="0.3" step="0.01" value="0.08" inputmode="decimal">
             <label class="field-label" for="shell-cell">精細度 <span>格距</span></label><select id="shell-cell"><option value="0.15">快速 · 0.15 mm</option><option value="0.1" selected>標準 · 0.10 mm</option><option value="0.075">精細 · 0.075 mm</option></select>
           </div>
-          <button id="shell-build" class="button primary" disabled>產生導板</button>
+          <button id="shell-build" class="button primary" disabled>產生導板（未切割）</button>
           <p id="shell-readiness" class="hint" role="status"></p>
           <div id="shell-working" hidden><p id="shell-message" role="status">準備產生導板…</p><progress id="shell-progress" value="0" max="100"></progress><button id="shell-cancel">取消</button></div>
           <p id="shell-summary" class="hint" hidden></p>
           <label class="toggle" id="shell-toggle" hidden><span>顯示導板</span><input id="show-shell" type="checkbox" checked><span class="switch"></span></label>
+          <span class="final-action-label">3 · 對照導板調整修磨平面</span>
+          <p id="shell-adjust-hint" class="hint" role="status"></p>
+        </div>
+        <div class="final-main-actions">
+          <span class="final-action-label">4 · 鎖定方向</span>
+          <p id="final-state" class="final-state" role="status">尚未鎖定置入方向</p><p id="final-difference" class="hint"></p>
+          <button id="confirm-final" class="button primary" disabled>鎖定置入方向</button>
+        </div>
+        <div class="shell-panel">
+          <span class="final-action-label">5 · 切割導板</span>
+          <p class="hint">以步驟 5 的修磨平面，在你調好的高度與寬度內切開導板。戴上後，凸出切面的齒質就是要修掉的部分。</p>
+          <button id="shell-cut" class="button primary" disabled>切割導板</button>
+          <p id="shell-cut-readiness" class="hint" role="status"></p>
           <button id="shell-export" class="button secondary" disabled>↓ 匯出導板 STL</button>
+          <span class="final-action-label">6 · 匯出模型與方向</span>
+          <button id="export-model" class="button secondary" disabled>↓ 匯出原模型＋置入方向指標</button>
+          <p class="hint">箭頭尖端代表已鎖定的置入方向，單位為 mm。</p>
+          <button id="export-prepared" class="button secondary" hidden disabled>↓ 匯出模擬修磨後的模型</button>
         </div>
         <div class="final-case-action">
           <span class="final-action-label">儲存完整案例</span>

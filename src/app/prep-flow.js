@@ -58,8 +58,9 @@ export class PrepFlow {
     this.timer = null;
     this.showBefore = false; // show the model as it was before the simulated preparation
     this.before = null; // the mesh that shows it
-    this.handles = []; // { key, point, axis } of the selected plane's edges, as drawn
+    this.handles = []; // { regionId, key, point, axis } of the planes' edges, as drawn
     this.grab = null; // { regionId, key, x, y, value, ax, moved } while a handle is dragged
+    this.handleState = ''; // what the drawn handles were drawn for
     this.group = new THREE.Group();
     app.viewer.scene.add(this.group);
   }
@@ -170,7 +171,8 @@ export class PrepFlow {
   // In step 5 the planes are still being adjusted, so the analysis waits for the button;
   // anywhere else it follows by itself.
   sync() {
-    const adjusting = this.app.workflow?.current === 'guide-section';
+    // A handle is being dragged (step 6 has them too): analyse when it is let go.
+    const adjusting = this.app.workflow?.current === 'guide-section' || !!this.grab;
     if (this.apply()) {
       if (adjusting) {
         this.stale = true;
@@ -374,8 +376,18 @@ export class PrepFlow {
     return [rect.left + ((v.x + 1) / 2) * rect.width, rect.top + ((1 - v.y) / 2) * rect.height];
   }
 
+  // Handles are offered in step 5, on the selected guiding plane, and in step 6, on every
+  // one, where they are sized against the uncut guide shell.
   #limitsEditable() {
-    return this.#editable() && !this.picking && this.app.workflow?.current === 'guide-section';
+    return (
+      this.#editable() &&
+      !this.picking &&
+      ['guide-section', 'final-section'].includes(this.app.workflow?.current)
+    );
+  }
+
+  #handleStateNow() {
+    return `${this.#limitsEditable()}|${this.app.workflow?.current}|${this.app.planner?.active}`;
   }
 
   // The handle a press at client (x, y) would take, with its axis on screen (pixels per mm).
@@ -405,7 +417,7 @@ export class PrepFlow {
   // A press on a handle: follow it as a drag of that edge of the plane.
   grabStart({ x, y }) {
     const near = this.#handleAt({ x, y }),
-      region = this.#selected(),
+      region = near && this.app.planner.model.get(near.handle.regionId),
       cut = region?.cut ? this.cuts.get(region.id) : null;
     if (!near || !cut?.planes.length) return false;
     const { key } = near.handle;
@@ -447,6 +459,10 @@ export class PrepFlow {
   grabEnd() {
     const moved = this.grab?.moved;
     this.grab = null;
+    if (this.liveFrame) {
+      cancelAnimationFrame(this.liveFrame);
+      this.liveFrame = null;
+    }
     if (moved) this.app.events.emit(Events.PLANNER_CHANGED);
   }
 
@@ -476,7 +492,9 @@ export class PrepFlow {
   draw() {
     disposeGroup(this.group);
     this.handles = [];
-    const { state, planner, viewer } = this.app;
+    this.handleState = this.#handleStateNow();
+    const { state, planner, viewer } = this.app,
+      finalStep = this.app.workflow?.current === 'final-section';
     if (!state.mesh) return;
     const marker = Math.max(0.12, viewer.radius * 0.006),
       dot = (point, color) => {
@@ -523,27 +541,34 @@ export class PrepFlow {
         this.group.add(quad);
         const edge = new THREE.LineLoop(
           new THREE.BufferGeometry().setFromPoints([a, b, c, e]),
-          new THREE.LineBasicMaterial({ color: PLANE_COLOR, transparent: true, opacity: active ? 0.9 : 0.4 }),
+          new THREE.LineBasicMaterial({
+            color: PLANE_COLOR,
+            transparent: true,
+            opacity: active || finalStep ? 0.9 : 0.4,
+            // In step 6 the outline shows through the guide shell.
+            depthTest: !finalStep,
+          }),
         );
-        edge.renderOrder = 4;
+        edge.renderOrder = finalStep ? 8 : 4;
         this.group.add(edge);
       }
       if (active && !this.picking) for (const point of region.cut.points) dot(point, PLANE_COLOR);
       // Handles on the four edges: drag one to set where the cut stops.
-      if (active && !cut.error && this.#limitsEditable()) {
+      if ((active || finalStep) && !cut.error && this.#limitsEditable()) {
         const middleS = (frame.start + frame.end) / 2,
           middleZ = (frame.low + frame.high) / 2,
           add = (key, s, z, axis) => {
             const plane = this.#planeAt(frame, s),
               point = this.#planePoint(frame, plane, s - plane.before, z);
-            this.handles.push({ key, point, axis: axis ?? plane.along });
+            this.handles.push({ regionId: region.id, key, point, axis: axis ?? plane.along });
             for (const [radius, color, order] of [
               [marker * 2.1, PLANE_COLOR, 9],
               [marker * 1.4, 0xffffff, 10],
             ]) {
               const mesh = new THREE.Mesh(
                 new THREE.SphereGeometry(radius, 16, 10),
-                new THREE.MeshBasicMaterial({ color, depthTest: false }),
+                // Transparent, so that it is drawn after (on top of) the guide shell.
+                new THREE.MeshBasicMaterial({ color, depthTest: false, transparent: true }),
               );
               mesh.position.fromArray(point);
               mesh.renderOrder = order;
@@ -621,6 +646,8 @@ export class PrepFlow {
   // Step 5's list of guiding planes, its controls for the selected one, and the numbers and
   // section drawing in the right panel.
   render() {
+    // Locking, a step change or a computation shows or hides the handles.
+    if (this.handleState !== this.#handleStateNow()) this.draw();
     const region = this.#selected(),
       planner = this.app.planner,
       guides = (planner?.regions ?? []).filter((r) => r.kind === 'guide'),

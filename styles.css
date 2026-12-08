@@ -891,6 +891,13 @@ progress {
 .final-action-label + .button {
   margin-top: 6px;
 }
+.final-action-label + .final-state {
+  margin-top: 6px;
+}
+#confirm-final,
+#shell-export {
+  margin-top: 10px;
+}
 #export-model.ready-to-export {
   border-color: var(--accent);
   color: var(--accent-ink);
