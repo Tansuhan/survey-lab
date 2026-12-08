@@ -168,10 +168,7 @@
           <p class="hint">以步驟 5 的修磨平面，在你調好的高度與寬度內切開導板，同時鎖定置入方向。戴上後，凸出切面的齒質就是要修掉的部分。</p>
           <button id="shell-cut" class="button primary" disabled>切割導板</button>
           <p id="shell-cut-readiness" class="hint" role="status"></p>
-          <span class="final-action-label">5 · 匯出</span>
-          <button id="shell-export" class="button secondary" disabled>↓ 匯出導板 STL</button>
-          <button id="export-prepared" class="button secondary" hidden disabled>↓ 匯出模擬修磨後的模型</button>
-          <button id="export-model" class="button secondary" disabled>↓ 匯出原模型＋置入方向指標</button>
+          <details class="export-menu" id="export-menu"><summary class="button secondary">↓ 匯出</summary><div class="export-items"><button id="shell-export" disabled>導板 STL</button><button id="export-prepared" hidden disabled>模擬修磨後的模型</button><button id="export-model" disabled>原模型＋置入方向指標</button></div></details>
           <p class="hint">模擬修磨後的模型依切割面的高度與寬度修磨；箭頭尖端代表已鎖定的置入方向。單位為 mm。</p>
         </div>
         <div class="final-main-actions">
@@ -221,6 +218,7 @@
         <label class="toggle"><span><i class="line-swatch survey-swatch"></i>基準析量線</span><input id="show-initial-survey" type="checkbox" checked disabled><span class="switch"></span></label>
         <label class="toggle"><span><i class="line-swatch final-swatch"></i>目前析量線</span><input id="show-current-survey" type="checkbox" checked disabled><span class="switch"></span></label>
         <label class="toggle"><span>倒凹色階</span><input id="show-heat" type="checkbox" checked disabled><span class="switch"></span></label>
+        <label class="toggle"><span>切割平面</span><input id="show-cut-planes" type="checkbox" checked><span class="switch"></span></label>
         <label class="toggle"><span>評估方向箭頭</span><input id="show-arrow" type="checkbox" checked disabled><span class="switch"></span></label>
         <label class="field-label" for="color-mode">色階分布</label><select id="color-mode"><option value="bands" selected>倒凹分級 · 0.01 / 0.02 / 0.03 inch</option><option value="continuous">連續色階 · mm</option></select>
         <div id="continuous-controls" hidden><label class="field-label" for="color-max">色階上限 <span>mm</span></label><select id="color-max"><option value="0.5">0.50 mm</option><option value="1" selected>1.00 mm</option><option value="2">2.00 mm</option><option value="5">5.00 mm</option></select></div>

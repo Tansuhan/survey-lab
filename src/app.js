@@ -16,6 +16,7 @@ import { AnalysisClient } from './analysis/analysis-client.js';
 import { WorkflowPanels, workflowStatus } from './workflow-panels.js';
 import { controlState, applyControlState } from './ui/control-state.js';
 import { toast, status, setCaseStatus, installFileDrop } from './ui/page.js';
+import { installTips } from './ui/tips.js';
 import { AnalysisFlow } from './app/analysis-flow.js';
 import { CaseFlow } from './app/case-flow.js';
 import { ChecklistFlow } from './app/checklist-flow.js';
@@ -227,6 +228,7 @@ analysisFlow.bind();
 caseFlow.bind();
 prep.bind();
 shell.bind();
+installTips();
 installFileDrop({
   onCase: (file) => caseFlow.loadCaseFile(file),
   onModel: (file) => caseFlow.loadFile(file),

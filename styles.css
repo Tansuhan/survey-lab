@@ -1742,7 +1742,58 @@ input[type='range'] {
   font-size: 12.5px;
   font-variant-numeric: tabular-nums;
 }
-#export-prepared,
-#export-model {
-  margin-top: 8px;
+
+.tip-box {
+  position: fixed;
+  z-index: 1000;
+  max-width: 320px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: #fff;
+  font-size: 12.5px;
+  line-height: 1.55;
+  white-space: pre-line;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  pointer-events: none;
+}
+.has-tip::after {
+  content: ' ⓘ';
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+}
+.export-menu {
+  margin-top: 10px;
+}
+.export-menu > summary {
+  display: block;
+  list-style: none;
+  text-align: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+.export-menu > summary:hover {
+  border-color: var(--accent);
+}
+.export-menu > summary::-webkit-details-marker {
+  display: none;
+}
+.export-items {
+  display: grid;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.export-items button {
+  padding: 8px 10px;
+  font-size: 13px;
+  text-align: left;
 }

@@ -274,7 +274,7 @@ export class ShellFlow {
     const mesh = new THREE.Mesh(
       geometry,
       new THREE.MeshStandardMaterial({
-        color: 0x2f7fb8,
+        color: 0xd23a3a,
         roughness: 0.55,
         metalness: 0.05,
         transparent: true,
@@ -355,6 +355,10 @@ export class ShellFlow {
     $('shell-cut').onclick = () => this.build('cut');
     $('shell-cancel').onclick = () => this.cancel();
     $('shell-export').onclick = () => this.export();
+    // The export menu closes once something in it is chosen.
+    $('export-menu').addEventListener('click', (e) => {
+      if (e.target.closest('.export-items button')) $('export-menu').open = false;
+    });
     $('show-shell').onchange = () => (this.group.visible = $('show-shell').checked);
   }
 }

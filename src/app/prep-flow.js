@@ -417,7 +417,7 @@ export class PrepFlow {
   // The handle a press at client (x, y) would take, with its axis on screen (pixels per mm).
   // A handle whose axis points at the viewer cannot be dragged from this view.
   #handleAt({ x, y }) {
-    if (!this.#limitsEditable()) return null;
+    if (!this.#limitsEditable() || !this.group.visible) return null;
     const { camera, canvas } = this.app.viewer,
       pixelsPerMm = (canvas.getBoundingClientRect().height * camera.zoom) / (camera.top - camera.bottom);
     let best = null,
@@ -925,6 +925,8 @@ export class PrepFlow {
     $('prep-pick').onclick = () => this.togglePicking();
     $('prep-remove').onclick = () => this.removeCut();
     $('prep-limits-reset').onclick = () => this.resetLimits();
+    // The cutting planes, their handles and the line points can be hidden from the 3D view.
+    $('show-cut-planes').onchange = () => (this.group.visible = $('show-cut-planes').checked);
     document
       .querySelectorAll('[data-prep-rotate]')
       .forEach((b) => (b.onclick = () => this.rotate(Number(b.dataset.prepRotate))));
