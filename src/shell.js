@@ -260,6 +260,22 @@ function marchLayer(lower, upper, nx, ny, k, triangles) {
 //   options     { thicknessMm, gapMm, cellMm, maxCells? }
 // Returns { positions (closed triangle mesh, same coordinates as the input), cellMm, sizeMm,
 // triangles }. cellMm may be coarser than asked when the covered area is large.
+// Whether a point is inside a plane's window: the finite extent of a cut sized by hand,
+// { t0, t1, z0, z1, depth } along the line, along the direction and out from the plane.
+function inWindow(p, plane) {
+  const w = plane.window,
+    t =
+      (p[0] - plane.start[0]) * plane.along[0] +
+      (p[1] - plane.start[1]) * plane.along[1] +
+      (p[2] - plane.start[2]) * plane.along[2],
+    z = p[0] * plane.dir[0] + p[1] * plane.dir[1] + p[2] * plane.dir[2],
+    out =
+      (p[0] - plane.point[0]) * plane.normal[0] +
+      (p[1] - plane.point[1]) * plane.normal[1] +
+      (p[2] - plane.point[2]) * plane.normal[2];
+  return t >= w.t0 && t <= w.t1 && z >= w.z0 && z <= w.z1 && out <= w.depth;
+}
+
 export function buildShell(positions, direction, coverFaces, cuts, options, progress = () => {}) {
   const { thicknessMm, gapMm } = options,
     reach = gapMm + thicknessMm,
@@ -343,9 +359,16 @@ export function buildShell(positions, direction, coverFaces, cuts, options, prog
           const p = toWorld(x, y, k);
           for (let g = 0; g < guides.length; g++) {
             let beyond = -Infinity;
-            for (const plane of guides[g].planes) beyond = Math.max(beyond, beyondCut(p, plane));
+            // A cut sized by hand also removes the shell anywhere in its window, not only
+            // near the marked faces: the window is what the user set the cut to.
+            let windowed = -Infinity;
+            for (const plane of guides[g].planes) {
+              const out = beyondCut(p, plane);
+              beyond = Math.max(beyond, out);
+              if (plane.window && out > 0 && inWindow(p, plane)) windowed = Math.max(windowed, out);
+            }
             // Removed where it is both outside a cutting plane and close to that guiding plane.
-            value = Math.max(value, Math.min(beyond, cutReach - Math.sqrt(near[g][j]) * cell));
+            value = Math.max(value, Math.min(beyond, cutReach - Math.sqrt(near[g][j]) * cell), windowed);
           }
         }
         // The outermost grid layers stay empty so the surface always closes.

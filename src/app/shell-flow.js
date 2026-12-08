@@ -7,6 +7,11 @@ import { saveFile } from '../ui/download.js';
 import { disposeGroup } from '../viewer/dispose.js';
 
 const $ = (id) => document.getElementById(id);
+// The window of a cut sized by hand: margins as drawn on screen (see prep-flow.js), and how
+// far beyond the deepest cut plus the shell's own thickness the shell is removed.
+const WINDOW_MARGIN_Z_MM = 0.5,
+  WINDOW_MARGIN_S_MM = 0.8,
+  WINDOW_DEPTH_MARGIN_MM = 2;
 const createWorker = () => new Worker(new URL('../shell-worker.js', import.meta.url), { type: 'module' });
 
 // The preparation guide: a printable shell over the marked cover regions, seated along the
@@ -215,7 +220,7 @@ export class ShellFlow {
         positions,
         direction,
         coverFaces: [...coverFaces],
-        cuts: guides.map((r) => ({ faces: [...r.faces], planes: cuts.get(r.id)?.planes ?? [] })),
+        cuts: guides.map((r) => ({ faces: [...r.faces], planes: this.#windowed(r, cuts.get(r.id), direction, settings) })),
         options: settings,
       },
       [positions.buffer],
@@ -226,6 +231,37 @@ export class ShellFlow {
     $('shell-message').textContent = cutting ? '準備切割導板…' : '準備產生導板…';
     this.render();
     status(cutting ? '正在切割導板…' : '正在產生導板…');
+  }
+
+  // The cutting planes of a guiding plane, for the shell. A cut sized by hand carries its
+  // window: the rectangle shown on screen (the limits, and the marked region's extent where
+  // a side has none), and how far out from the plane the shell is removed.
+  #windowed(region, cut, direction, settings) {
+    const planes = cut?.planes ?? [];
+    if (!region.cut.limits || !planes.length) return planes;
+    const d = planes[0].dir,
+      base = this.app.state.basePositions;
+    let low = Infinity,
+      high = -Infinity;
+    for (const f of region.faces)
+      for (let v = 0; v < 3; v++) {
+        const i = f * 9 + v * 3,
+          z = base[i] * d[0] + base[i + 1] * d[1] + base[i + 2] * d[2];
+        low = Math.min(low, z);
+        high = Math.max(high, z);
+      }
+    const total = planes.reduce((sum, plane) => sum + plane.lengthMm, 0);
+    const depth = Math.max(0, cut.maxCutMm ?? 0) + settings.thicknessMm + settings.gapMm + WINDOW_DEPTH_MARGIN_MM;
+    return planes.map((plane) => ({
+      ...plane,
+      window: {
+        t0: Number.isFinite(plane.t0) ? plane.t0 : -WINDOW_MARGIN_S_MM - plane.before,
+        t1: Number.isFinite(plane.t1) ? plane.t1 : total + WINDOW_MARGIN_S_MM - plane.before,
+        z0: Number.isFinite(plane.z0) ? plane.z0 : low - WINDOW_MARGIN_Z_MM,
+        z1: Number.isFinite(plane.z1) ? plane.z1 : high + WINDOW_MARGIN_Z_MM,
+        depth,
+      },
+    }));
   }
 
   #show() {
