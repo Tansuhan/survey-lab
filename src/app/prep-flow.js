@@ -379,11 +379,17 @@ export class PrepFlow {
   // Handles are offered in step 5, on the selected guiding plane, and in step 6, on every
   // one, where they are sized against the uncut guide shell.
   #limitsEditable() {
-    return (
-      this.#editable() &&
-      !this.picking &&
-      ['guide-section', 'final-section'].includes(this.app.workflow?.current)
-    );
+    const step = this.app.workflow?.current;
+    if (this.picking) return false;
+    if (this.#editable()) return ['guide-section', 'final-section'].includes(step);
+    return step === 'final-section' && this.#lockedButAdjustable();
+  }
+
+  // In step 6 a locked direction does not hide the handles: pressing one releases the lock,
+  // so the planes can be sized against the guide shell without hunting for the unlock button.
+  #lockedButAdjustable() {
+    const { session, isBusy, state } = this.app;
+    return session.locked && !isBusy() && !!session.evaluation?.ready && !!state.direction;
   }
 
   #handleStateNow() {
@@ -420,6 +426,13 @@ export class PrepFlow {
       region = near && this.app.planner.model.get(near.handle.regionId),
       cut = region?.cut ? this.cuts.get(region.id) : null;
     if (!near || !cut?.planes.length) return false;
+    if (this.app.session.locked) {
+      this.app.session.unlockDirection();
+      this.app.updateControls();
+      this.app.autosave.schedule();
+      this.app.status('已解除鎖定以調整修磨平面 · 調好後請重新鎖定方向');
+      this.app.toast('已自動解除鎖定以調整平面；調好後請重新鎖定方向，再切割導板。');
+    }
     const { key } = near.handle;
     this.grab = { regionId: region.id, key, x, y, value: this.#frame(region, cut)[key], ax: near.ax, moved: false };
     return true;
