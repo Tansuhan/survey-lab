@@ -14,8 +14,8 @@ const createWorker = () => new Worker(new URL('../shell-worker.js', import.meta.
 // against it:
 //   blank  the whole shell, uncut, for the evaluated direction. The direction need not be
 //          locked yet: the cutting planes' height and width are adjusted with it on screen.
-//   cut    the shell cut by the guiding-plane cutting planes, within their limits. It needs
-//          the locked direction, and is what is exported.
+//   cut    the shell cut by the guiding-plane cutting planes, within their limits. Cutting
+//          locks the direction, and the cut shell is what is exported.
 // Both are built from the unprepared mesh, because the guide goes on the teeth before they
 // are ground. A change of direction or cover regions discards both; a change of the cuts, or
 // unlocking, discards the cut shell and shows the blank again.
@@ -103,8 +103,8 @@ export class ShellFlow {
   cutBlockReason() {
     const reason = this.blockReason();
     if (reason) return reason;
-    if (!this.#guides().length) return '沒有修磨平面可以切割。請在步驟 5 替導引面拉線定平面；不需要切割時，鎖定後可直接匯出未切割的導板。';
-    if (!this.app.session.locked) return '請先鎖定置入方向（上方 4），再切割導板。';
+    if (!this.blank) return '請先產生導板（未切割），對照它調整切割面，再切割。';
+    if (!this.#guides().length) return '沒有修磨平面可以切割。請在步驟 5 替導引面拉線定平面；不需要切割時，可直接匯出未切割的導板。';
     return '';
   }
 
@@ -147,8 +147,20 @@ export class ShellFlow {
       return;
     }
     this.cancel();
-    const cutting = stage === 'cut',
-      direction = cutting ? session.exportDirection() : this.#direction().slice(),
+    const cutting = stage === 'cut';
+    // Cutting fixes the direction the guide is made for.
+    if (cutting && !session.locked) {
+      try {
+        session.confirmEvaluation();
+      } catch (e) {
+        toast(e.message);
+        return;
+      }
+      this.app.planner.setMode('navigate');
+      this.app.updateControls();
+      this.app.autosave.schedule();
+    }
+    const direction = cutting ? session.exportDirection() : this.#direction().slice(),
       base = state.basePositions,
       guides = cutting ? this.#guides() : [],
       // The cutting planes for the direction, on the unprepared mesh.
@@ -190,7 +202,7 @@ export class ShellFlow {
         status(cutting ? `${done}，可匯出 STL。` : `${done}。`);
         toast(
           cutting
-            ? '導板已切割。請旋轉檢查切面，再匯出。'
+            ? '導板已切割，置入方向已鎖定。請旋轉檢查切面，再匯出導板與模擬修磨後的模型。'
             : this.#guides().length
               ? '導板已產生。拖曳青色平面四邊的白色圓點，對照導板調整修磨的高度與寬度。'
               : '導板已產生。請旋轉檢查覆蓋範圍。',
@@ -242,9 +254,9 @@ export class ShellFlow {
   }
 
   // Whether the shell on screen may be exported: the cut one, or the uncut one when there
-  // is nothing to cut. Always under the locked direction.
+  // is nothing to cut.
   #exportable() {
-    if (!this.app.session.locked || this.building) return false;
+    if (this.building) return false;
     return !!this.cut || (!!this.blank && !this.#guides().length);
   }
 
@@ -281,14 +293,14 @@ export class ShellFlow {
     $('shell-cut-readiness').textContent = this.building
       ? ''
       : this.cut
-        ? '導板已切割，可以匯出。調整修磨平面或解除鎖定後需要重新切割。'
-        : cutReason || `將以 ${guides} 個導引面的修磨平面切割。`;
+        ? '導板已切割、方向已鎖定，可以匯出導板與模擬修磨後的模型。再調整切割面後需要重新切割。'
+        : cutReason || `將以 ${guides} 個導引面的修磨平面切割，並鎖定置入方向。`;
     $('shell-adjust-hint').textContent = !guides
       ? '還沒有修磨平面。需要切割時，請先在步驟 5 替導引面拉線定平面。'
       : session.locked
-        ? '拖曳青色平面四邊的白色圓點，調整修磨的高度與寬度。方向目前已鎖定，一開始拖曳就會自動解除鎖定；調好後請重新鎖定，再切割導板。'
+        ? '拖曳青色平面四邊的白色圓點，調整修磨的高度與寬度。方向目前已鎖定，一開始拖曳就會自動解除鎖定；調好後再按「切割導板」。'
         : this.blank
-          ? '拖曳青色平面四邊的白色圓點，調整修磨的高度與寬度；左右兩點管寬度，上下兩點管高度。轉動模型，從看得見平面正面的角度拖。放開後會自動重新分析。'
+          ? '拖曳青色平面四邊的白色圓點，調整修磨的高度與寬度；左右兩點管寬度，上下兩點管高度。轉動模型，從看得見平面正面的角度拖。放開後會自動重新分析，調好後按「切割導板」。'
           : '產生導板後，拖曳青色平面四邊的白色圓點，對照導板調整修磨的高度與寬度。';
     $('shell-working').hidden = !this.building;
     $('shell-export').disabled = !this.#exportable();

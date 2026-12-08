@@ -304,6 +304,25 @@ export class PrepFlow {
     this.app.events.emit(Events.PLANNER_CHANGED);
   }
 
+  // Turn the selected plane about the line of sight, by `degrees` anticlockwise as seen on
+  // screen: the drawn points go round their centre. Looking along the insertion direction
+  // this swings the plane round the tooth; the plane stays parallel to the direction.
+  rotate(degrees) {
+    const region = this.#selected();
+    if (!region?.cut || !this.#editable() || !Number.isFinite(degrees)) return;
+    const { camera } = this.app.viewer,
+      axis = camera.getWorldDirection(new THREE.Vector3()).negate(),
+      points = region.cut.points.map((p) => new THREE.Vector3(...p)),
+      centre = points.reduce((s, p) => s.add(p), new THREE.Vector3()).divideScalar(points.length),
+      angle = (degrees * Math.PI) / 180;
+    this.app.planner.model.setCut(region.id, {
+      ...region.cut,
+      points: points.map((p) => p.sub(centre).applyAxisAngle(axis, angle).add(centre).toArray()),
+    });
+    this.fraction = null;
+    this.app.events.emit(Events.PLANNER_CHANGED);
+  }
+
   // Analyse the prepared model now, so that the checklist and the undercut left under the
   // planes are measured on it.
   analyse() {
@@ -376,13 +395,12 @@ export class PrepFlow {
     return [rect.left + ((v.x + 1) / 2) * rect.width, rect.top + ((1 - v.y) / 2) * rect.height];
   }
 
-  // Handles are offered in step 5, on the selected guiding plane, and in step 6, on every
-  // one, where they are sized against the uncut guide shell.
+  // Handles are offered in step 6, on every guiding plane, where they are sized against the
+  // uncut guide shell. Step 5 places and turns the planes; it does not size them.
   #limitsEditable() {
     const step = this.app.workflow?.current;
     if (this.picking) return false;
-    if (this.#editable()) return ['guide-section', 'final-section'].includes(step);
-    return step === 'final-section' && this.#lockedButAdjustable();
+    return step === 'final-section' && (this.#editable() || this.#lockedButAdjustable());
   }
 
   // In step 6 a locked direction does not hide the handles: pressing one releases the lock,
@@ -430,8 +448,8 @@ export class PrepFlow {
       this.app.session.unlockDirection();
       this.app.updateControls();
       this.app.autosave.schedule();
-      this.app.status('已解除鎖定以調整修磨平面 · 調好後請重新鎖定方向');
-      this.app.toast('已自動解除鎖定以調整平面；調好後請重新鎖定方向，再切割導板。');
+      this.app.status('已解除鎖定以調整切割面 · 調好後請重新切割導板');
+      this.app.toast('已自動解除鎖定以調整切割面；調好後請重新切割導板。');
     }
     const { key } = near.handle;
     this.grab = { regionId: region.id, key, x, y, value: this.#frame(region, cut)[key], ax: near.ax, moved: false };
@@ -480,12 +498,19 @@ export class PrepFlow {
   }
 
   // Back to the full height of the marked region and the full width the plane reaches.
+  // Every guiding plane that has limits loses them.
   resetLimits() {
-    const region = this.#selected();
-    if (!region?.cut?.limits || !this.#editable()) return;
-    const { limits, ...cut } = region.cut;
-    this.app.planner.model.setCut(region.id, cut);
+    const limited = this.#limited();
+    if (!limited.length || !this.#editable()) return;
+    for (const region of limited) {
+      const { limits, ...cut } = region.cut;
+      this.app.planner.model.setCut(region.id, cut);
+    }
     this.app.events.emit(Events.PLANNER_CHANGED);
+  }
+
+  #limited() {
+    return (this.app.planner?.regions ?? []).filter((r) => r.kind === 'guide' && r.cut?.limits);
   }
 
   exportPrepared() {
@@ -702,6 +727,11 @@ export class PrepFlow {
       };
       list.appendChild(item);
     }
+    const limited = this.#limited();
+    $('prep-limits-reset').disabled = !this.#editable() || !limited.length;
+    $('prep-limits-value').textContent = limited.length
+      ? `已手動設定高寬：${limited.map((r) => `R${r.id}`).join('、')}`
+      : '高度與寬度：依標記範圍';
     $('prep-controls').hidden = !region;
     $('prep-section').hidden = !region;
     $('export-prepared').hidden = !this.hasCuts;
@@ -723,18 +753,7 @@ export class PrepFlow {
     $('prep-pick').disabled = !editable && !picking;
     $('prep-pick').textContent = picking ? '完成拉線' : region.cut ? '重新拉線' : '拉線定平面';
     $('prep-remove').disabled = !editable || !region.cut;
-    const limits = region.cut?.limits;
-    $('prep-limits-reset').disabled = !editable || !limits;
-    $('prep-limits-value').textContent = !region.cut
-      ? ''
-      : limits
-        ? `已手動設定：${[
-            limits.lowMm !== null || limits.highMm !== null ? '高度' : '',
-            limits.startMm !== null || limits.endMm !== null ? '寬度' : '',
-          ]
-            .filter(Boolean)
-            .join('、')}`
-        : '高度與寬度：依標記範圍';
+    document.querySelectorAll('[data-prep-rotate]').forEach((b) => (b.disabled = !editable || !region.cut));
     document.querySelectorAll('[data-prep-offset]').forEach((b) => (b.disabled = !editable || !region.cut));
     const offset = $('prep-offset-slider');
     offset.disabled = !editable || !region.cut;
@@ -770,7 +789,7 @@ export class PrepFlow {
                     ? `${cut.error}`
                     : !cut?.cutVertices
                       ? '平面還沒碰到牙面。把「平面深度」滑桿往右拉（往牙齒內移），直到下方出現修磨深度。'
-                      : '④ 拉「平面深度」滑桿移動平面（「外／內」按鈕每次 0.05 mm）。拖曳平面四邊的白色圓點可以調整修磨的高度與寬度；上下兩個圓點要先把模型轉到看得見平面正面的角度再拖。下方的截面圖、最大修磨深度、導引面高度與寬度會立即更新，數字變紅或黃表示不合適。調好後按「重新分析」更新右欄檢核表。';
+                      : '④ 拉「平面深度」滑桿移動平面（「外／內」按鈕每次 0.05 mm）。「平面旋轉」的按鈕以目前視角為軸轉動平面：從置入方向看，就是讓平面繞著牙面轉向。修磨的高度與寬度到步驟 6 對照導板再調。下方的截面圖、最大修磨深度、導引面高度與寬度會立即更新，數字變紅或黃表示不合適。調好後按「重新分析」更新右欄檢核表。';
     $('prep-hint').textContent = step;
     viewerTask(
       'prep',
@@ -906,6 +925,9 @@ export class PrepFlow {
     $('prep-pick').onclick = () => this.togglePicking();
     $('prep-remove').onclick = () => this.removeCut();
     $('prep-limits-reset').onclick = () => this.resetLimits();
+    document
+      .querySelectorAll('[data-prep-rotate]')
+      .forEach((b) => (b.onclick = () => this.rotate(Number(b.dataset.prepRotate))));
     document
       .querySelectorAll('[data-prep-offset]')
       .forEach((b) => (b.onclick = () => this.changeOffset(Number(b.dataset.prepOffset))));
