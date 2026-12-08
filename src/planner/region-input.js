@@ -25,7 +25,8 @@ export const CLICK_SLOP_PX = 5;
 //   onLandmarkDown?({ point, x, y })   a left press on the model in landmark mode; return true
 //                                     to follow it as a drag instead of a pick
 //   onModeChange?(mode)
-//   canGrab?({ x, y })  whether a press here would be grabbed (shown by the cursor)
+//   canGrab?({ x, y })  whether a press here would be grabbed (shown by the cursor). The host
+//                       decides in which workflow steps there is anything to grab.
 //   onGrab?({ x, y })   a plain left press in navigate mode; return true to follow it as a
 //                       drag (reported like a landmark drag) instead of turning the view
 //   onLandmarkMove?({ x, y }), onLandmarkUp?()   the rest of that drag
@@ -294,7 +295,6 @@ export class RegionInput {
       !e.ctrlKey &&
       !e.metaKey &&
       !e.shiftKey &&
-      this.regionEditingEnabled() &&
       this.host.onGrab?.({ x: e.clientX, y: e.clientY })
     ) {
       e.preventDefault();
@@ -344,7 +344,7 @@ export class RegionInput {
     }
     // Over something a press would grab, the cursor says so before the button goes down.
     if (this.mode === 'navigate' && !e.buttons && this.host.canGrab)
-      this.grabHover = this.regionEditingEnabled() && !!this.host.canGrab({ x: e.clientX, y: e.clientY });
+      this.grabHover = !!this.host.canGrab({ x: e.clientX, y: e.clientY });
     const click = this.landmarkClick;
     // Once the pointer has left the press point it is a drag of the view, wherever it ends.
     if (click?.id === e.pointerId && Math.hypot(e.clientX - click.x, e.clientY - click.y) >= CLICK_SLOP_PX)

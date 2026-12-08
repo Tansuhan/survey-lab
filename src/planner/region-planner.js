@@ -80,8 +80,10 @@ export class RegionPlanner {
         onEditEnd: () => this.updateBusy(),
         onLandmarkPick: (point, face) =>
           this.outline ? this.#outlinePick(point, face) : this.onLandmarkPick?.(point),
-        canGrab: (info) => !!this.#nearOutline(info),
-        onGrab: (info) => this.#grabStart(info),
+        // Outlines are grabbed here; anything else on the canvas (the handles of a cutting
+        // plane) is offered to the page through onCanGrab / onGrab.
+        canGrab: (info) => !!this.#nearOutline(info) || !!this.onCanGrab?.(info),
+        onGrab: (info) => this.#grabStart(info) || !!this.onGrab?.(info),
         onModeChange: (mode) => this.onModeChange?.(mode),
         onLandmarkDown: (info) => !this.outline && !!this.onLandmarkDown?.(info),
         onLandmarkMove: (info) => (this.grab ? this.#grabMove(info) : this.onLandmarkMove?.(info)),
@@ -540,7 +542,14 @@ export class RegionPlanner {
   // into the route }). null when there is nothing near, or nothing may be changed.
   #nearOutline({ x, y }) {
     const region = this.selected();
-    if (!region?.outline || this.outline || this.getBusy() || this.getLocked?.() || !this.session.initial)
+    if (
+      !region?.outline ||
+      this.outline ||
+      this.getBusy() ||
+      this.getLocked?.() ||
+      !this.session.initial ||
+      this.isRegionStep?.() === false
+    )
       return null;
     const loop = this.#regionLoop(region);
     if (!loop) return null;

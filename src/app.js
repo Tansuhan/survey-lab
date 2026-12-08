@@ -306,6 +306,11 @@ app.planner = new RegionPlanner({
     prep.cancelPicking();
     app.guide.cancelPicking();
   },
+  // The handles on a cutting plane's edges are dragged to set its height and width.
+  onCanGrab: (info) => prep.canGrab(info),
+  onGrab: (info) => prep.grabStart(info),
+  onLandmarkMove: (info) => prep.grabMove(info),
+  onLandmarkUp: () => prep.grabEnd(),
   events,
   onApply: (candidate) =>
     analysisFlow.run(candidate.direction, { source: 'search-candidate', up: session.initial.up }),

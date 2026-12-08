@@ -22,9 +22,36 @@ const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
   };
 const finitePoint = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
 
-// A stored cut: { points: [[x, y, z], …], offsetMm }. offsetMm moves the planes into the
-// tooth (positive) or out of it (negative) from the drawn line. Returns a clean copy; throws
-// when the value is not a usable cut.
+// The four edges of a cut's limits, and the least height or width they may leave.
+export const LIMIT_KEYS = ['lowMm', 'highMm', 'startMm', 'endMm'],
+  MIN_LIMIT_SPAN_MM = 0.3,
+  LIMIT_REACH_MM = 60;
+
+// Limits of a cut: where the bur stops. Each is a number or null (no limit on that side).
+//   lowMm, highMm   along the direction, measured from the first point of the line
+//   startMm, endMm  along the drawn line, measured from its first point
+// Returns a clean copy, or null when nothing is limited; throws when unusable.
+export function validLimits(limits) {
+  if (limits == null) return null;
+  const out = {};
+  for (const key of LIMIT_KEYS) {
+    const value = limits[key] ?? null;
+    if (value !== null && !(Number.isFinite(value) && Math.abs(value) <= LIMIT_REACH_MM))
+      throw new Error('導引面修磨平面資料無效');
+    out[key] = value;
+  }
+  if (
+    (out.lowMm !== null && out.highMm !== null && out.highMm - out.lowMm < MIN_LIMIT_SPAN_MM - 1e-9) ||
+    (out.startMm !== null && out.endMm !== null && out.endMm - out.startMm < MIN_LIMIT_SPAN_MM - 1e-9)
+  )
+    throw new Error('導引面修磨平面資料無效');
+  return LIMIT_KEYS.some((key) => out[key] !== null) ? out : null;
+}
+
+// A stored cut: { points: [[x, y, z], …], offsetMm, limits? }. offsetMm moves the planes into
+// the tooth (positive) or out of it (negative) from the drawn line. `limits` (see validLimits)
+// is present only when the height or width of the cut has been set by hand. Returns a clean
+// copy; throws when the value is not a usable cut.
 export function validCut(cut) {
   if (
     !cut ||
@@ -37,7 +64,10 @@ export function validCut(cut) {
     cut.offsetMm > OFFSET_MAX_MM
   )
     throw new Error('導引面修磨平面資料無效');
-  return { points: cut.points.map((p) => p.slice()), offsetMm: cut.offsetMm };
+  const limits = validLimits(cut.limits),
+    out = { points: cut.points.map((p) => p.slice()), offsetMm: cut.offsetMm };
+  if (limits) out.limits = limits;
+  return out;
 }
 
 // Area-weighted mean normal of the marked faces: which way is "out of the tooth".
@@ -63,10 +93,13 @@ export function regionNormal(positions, faces) {
 }
 
 // The cutting planes of a cut for one direction. Each is
-//   { point, normal, along, start, lengthMm }
+//   { point, normal, along, start, lengthMm, dir, before, t0, t1, z0, z1 }
 // `normal` is at right angles to the direction and points out of the tooth; `along` runs
 // along the drawn line, also at right angles to the direction. Stretches that run along the
 // direction itself define no plane and are skipped.
+// `dir` is the unit direction and `before` the length of the line ahead of this stretch. The
+// plane cuts only where t0 ≤ (p − start)·along ≤ t1 and z0 ≤ p·dir ≤ z1: the cut's limits,
+// infinite where there is none.
 export function cutPlanes(cut, direction, outward) {
   const d = unit(direction),
     planes = [];
@@ -87,11 +120,36 @@ export function cutPlanes(cut, direction, outward) {
     });
   }
   if (!planes.length) throw new Error('兩點沿置入方向重疊，無法定出平面；請在牙面上橫向拉線');
+  const limits = cut.limits ?? {},
+    zero = dot(cut.points[0], d);
+  let before = 0;
+  for (const plane of planes) {
+    Object.assign(plane, {
+      dir: d,
+      before,
+      t0: limits.startMm == null ? -Infinity : limits.startMm - before,
+      t1: limits.endMm == null ? Infinity : limits.endMm - before,
+      z0: limits.lowMm == null ? -Infinity : zero + limits.lowMm,
+      z1: limits.highMm == null ? Infinity : zero + limits.highMm,
+    });
+    before += plane.lengthMm;
+  }
   return planes;
 }
 
 // Distance by which a point stands outside a plane (positive = would be removed).
 export const outside = (p, plane) => dot(sub(p, plane.point), plane.normal);
+
+// Whether a point is within the limits of a plane's cut.
+export function withinLimits(p, plane) {
+  if (!plane.dir) return true;
+  const t = dot(sub(p, plane.start), plane.along),
+    z = dot(p, plane.dir);
+  return t >= plane.t0 && t <= plane.t1 && z >= plane.z0 && z <= plane.z1;
+}
+
+// Like `outside`, but nothing is removed beyond the limits of the cut.
+export const beyond = (p, plane) => (withinLimits(p, plane) ? outside(p, plane) : -Infinity);
 
 // Every vertex of the marked faces, grouped with the coincident vertices of neighbouring
 // faces (an STL repeats shared vertices), so a moved vertex takes its copies along and the
@@ -149,7 +207,7 @@ export function applyCut(base, out, faces, planes, direction) {
     // Two passes: moving onto one plane can leave the point just outside its neighbour.
     for (let pass = 0; pass < 2; pass++)
       planes.forEach((plane, k) => {
-        const s = outside(q, plane);
+        const s = beyond(q, plane);
         if (s <= 1e-6) return;
         q = q.map((x, a) => x - s * plane.normal[a]);
         if (s > deepest) {

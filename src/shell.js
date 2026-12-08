@@ -15,7 +15,7 @@
 // is half a cell too tight there would not seat. The mesh comes from marching tetrahedra
 // and is closed.
 import { makeBasis, projectPoint, unprojectPoint } from './analysis.js';
-import { outside } from './prep.js';
+import { beyond as beyondCut } from './prep.js';
 
 export const SHELL_LIMITS = Object.freeze({ maxCells: 9_000_000 });
 // How much finer than the grid the blocked-out solid is sampled across the direction.
@@ -343,7 +343,7 @@ export function buildShell(positions, direction, coverFaces, cuts, options, prog
           const p = toWorld(x, y, k);
           for (let g = 0; g < guides.length; g++) {
             let beyond = -Infinity;
-            for (const plane of guides[g].planes) beyond = Math.max(beyond, outside(p, plane));
+            for (const plane of guides[g].planes) beyond = Math.max(beyond, beyondCut(p, plane));
             // Removed where it is both outside a cutting plane and close to that guiding plane.
             value = Math.max(value, Math.min(beyond, cutReach - Math.sqrt(near[g][j]) * cell));
           }

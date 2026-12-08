@@ -8,6 +8,8 @@ import {
   MAX_PLANE_POINTS,
   OFFSET_MIN_MM,
   OFFSET_MAX_MM,
+  MIN_LIMIT_SPAN_MM,
+  LIMIT_REACH_MM,
 } from '../prep.js';
 import { GUIDE_SUPPORT, GUIDE_REDUCTION_LIMIT_MM } from '../requirements.js';
 import { exportBaseName } from '../case/exports.js';
@@ -19,6 +21,15 @@ import { viewerTask } from '../ui/page.js';
 const $ = (id) => document.getElementById(id);
 const SVG = 'http://www.w3.org/2000/svg';
 const PLANE_COLOR = 0x0e6b74;
+// The handles on the edges of a cutting plane: how near a press must be, in pixels, and how
+// much of its length the handle's axis must show on screen for a drag to be meaningful.
+const HANDLE_REACH_PX = 14,
+  HANDLE_MIN_FORESHORTENING = 0.3;
+// A cutting plane with no limits is drawn this far past the marked region and the line.
+const PLANE_MARGIN_Z_MM = 0.5,
+  PLANE_MARGIN_S_MM = 0.8;
+// Which limit bounds each one from the other side.
+const OPPOSITE = { low: 'high', high: 'low', start: 'end', end: 'start' };
 const SECTION_COLOR = 0xb97144;
 // The section drawing: millimetres to pixels, and its size.
 const SECTION_SCALE = 34,
@@ -47,6 +58,8 @@ export class PrepFlow {
     this.timer = null;
     this.showBefore = false; // show the model as it was before the simulated preparation
     this.before = null; // the mesh that shows it
+    this.handles = []; // { key, point, axis } of the selected plane's edges, as drawn
+    this.grab = null; // { regionId, key, x, y, value, ax, moved } while a handle is dragged
     this.group = new THREE.Group();
     app.viewer.scene.add(this.group);
   }
@@ -69,6 +82,8 @@ export class PrepFlow {
     this.fraction = null;
     this.stale = false;
     this.showBefore = false;
+    this.grab = null;
+    this.handles = [];
     this.#dropBefore();
     disposeGroup(this.group);
     this.render();
@@ -246,6 +261,7 @@ export class PrepFlow {
     const points = this.picking.points;
     if (points.length >= 2) {
       try {
+        // A new line starts with no limits: they are measured from the line.
         planner.model.setCut(region.id, { points, offsetMm: region.cut?.offsetMm ?? 0 });
         this.fraction = null;
         events.emit(Events.PLANNER_CHANGED);
@@ -305,6 +321,144 @@ export class PrepFlow {
     this.app.events.emit(Events.PLANNER_CHANGED);
   }
 
+  // The extent of a region's cutting planes: how far they reach along the direction (low,
+  // high: mm from the first point of the line) and along the line (start, end: mm from its
+  // first point). The cut's own limits where it has them; otherwise the marked region's
+  // height and the drawn line, with a margin.
+  #frame(region, cut) {
+    const { state } = this.app,
+      d = new THREE.Vector3(...state.direction).normalize().toArray(),
+      dotD = (p) => p[0] * d[0] + p[1] * d[1] + p[2] * d[2],
+      zero = dotD(region.cut.points[0]),
+      total = cut.planes.reduce((s, p) => s + p.lengthMm, 0),
+      limits = region.cut.limits ?? {},
+      base = state.basePositions;
+    let low = Infinity,
+      high = -Infinity;
+    for (const f of region.faces)
+      for (let v = 0; v < 3; v++) {
+        const i = f * 9 + v * 3,
+          z = base[i] * d[0] + base[i + 1] * d[1] + base[i + 2] * d[2];
+        low = Math.min(low, z);
+        high = Math.max(high, z);
+      }
+    return {
+      d,
+      zero,
+      total,
+      planes: cut.planes,
+      low: limits.lowMm ?? low - PLANE_MARGIN_Z_MM - zero,
+      high: limits.highMm ?? high + PLANE_MARGIN_Z_MM - zero,
+      start: limits.startMm ?? -PLANE_MARGIN_S_MM,
+      end: limits.endMm ?? total + PLANE_MARGIN_S_MM,
+    };
+  }
+
+  // The point of a plane at `t` mm along it and `z` mm (frame height) along the direction.
+  #planePoint(frame, plane, t, z) {
+    const { d, zero } = frame,
+      h = zero + z - (plane.point[0] * d[0] + plane.point[1] * d[1] + plane.point[2] * d[2]);
+    return plane.point.map((x, k) => x + plane.along[k] * t + d[k] * h);
+  }
+
+  // The stretch of the line that holds distance `s` along it.
+  #planeAt(frame, s) {
+    return frame.planes.find((p) => s <= p.before + p.lengthMm) ?? frame.planes.at(-1);
+  }
+
+  // Where a point of the model is on screen, in client pixels.
+  #screen(point) {
+    const { camera, canvas } = this.app.viewer,
+      v = new THREE.Vector3(...point).project(camera),
+      rect = canvas.getBoundingClientRect();
+    return [rect.left + ((v.x + 1) / 2) * rect.width, rect.top + ((1 - v.y) / 2) * rect.height];
+  }
+
+  #limitsEditable() {
+    return this.#editable() && !this.picking && this.app.workflow?.current === 'guide-section';
+  }
+
+  // The handle a press at client (x, y) would take, with its axis on screen (pixels per mm).
+  // A handle whose axis points at the viewer cannot be dragged from this view.
+  #handleAt({ x, y }) {
+    if (!this.#limitsEditable()) return null;
+    const { camera, canvas } = this.app.viewer,
+      pixelsPerMm = (canvas.getBoundingClientRect().height * camera.zoom) / (camera.top - camera.bottom);
+    let best = null,
+      reach = HANDLE_REACH_PX;
+    for (const handle of this.handles) {
+      const [sx, sy] = this.#screen(handle.point),
+        [ex, ey] = this.#screen(handle.point.map((v, k) => v + handle.axis[k])),
+        ax = [ex - sx, ey - sy],
+        distance = Math.hypot(sx - x, sy - y);
+      if (distance > reach || Math.hypot(...ax) < pixelsPerMm * HANDLE_MIN_FORESHORTENING) continue;
+      reach = distance;
+      best = { handle, ax };
+    }
+    return best;
+  }
+
+  canGrab(info) {
+    return !!this.#handleAt(info);
+  }
+
+  // A press on a handle: follow it as a drag of that edge of the plane.
+  grabStart({ x, y }) {
+    const near = this.#handleAt({ x, y }),
+      region = this.#selected(),
+      cut = region?.cut ? this.cuts.get(region.id) : null;
+    if (!near || !cut?.planes.length) return false;
+    const { key } = near.handle;
+    this.grab = { regionId: region.id, key, x, y, value: this.#frame(region, cut)[key], ax: near.ax, moved: false };
+    return true;
+  }
+
+  grabMove({ x, y }) {
+    const grab = this.grab,
+      region = grab && this.app.planner.model.get(grab.regionId),
+      cut = region?.cut ? this.cuts.get(region.id) : null;
+    if (!grab || !cut?.planes.length || !this.#limitsEditable()) return;
+    if (!grab.moved && Math.hypot(x - grab.x, y - grab.y) < 3) return;
+    grab.moved = true;
+    const { ax, key } = grab,
+      moved = ((x - grab.x) * ax[0] + (y - grab.y) * ax[1]) / (ax[0] * ax[0] + ax[1] * ax[1]),
+      other = this.#frame(region, cut)[OPPOSITE[key]],
+      // An edge stops short of the opposite one.
+      bounded =
+        key === 'low' || key === 'start'
+          ? Math.min(grab.value + moved, other - MIN_LIMIT_SPAN_MM)
+          : Math.max(grab.value + moved, other + MIN_LIMIT_SPAN_MM),
+      value = Math.round(Math.max(-LIMIT_REACH_MM, Math.min(LIMIT_REACH_MM, bounded)) * 100) / 100,
+      limits = { lowMm: null, highMm: null, startMm: null, endMm: null, ...region.cut.limits };
+    if (limits[`${key}Mm`] === value) return;
+    limits[`${key}Mm`] = value;
+    try {
+      this.app.planner.model.setCut(region.id, { ...region.cut, limits });
+    } catch {
+      return;
+    }
+    // The model and the numbers follow at once; the case is told when the handle is let go.
+    this.liveFrame ??= requestAnimationFrame(() => {
+      this.liveFrame = null;
+      this.sync();
+    });
+  }
+
+  grabEnd() {
+    const moved = this.grab?.moved;
+    this.grab = null;
+    if (moved) this.app.events.emit(Events.PLANNER_CHANGED);
+  }
+
+  // Back to the full height of the marked region and the full width the plane reaches.
+  resetLimits() {
+    const region = this.#selected();
+    if (!region?.cut?.limits || !this.#editable()) return;
+    const { limits, ...cut } = region.cut;
+    this.app.planner.model.setCut(region.id, cut);
+    this.app.events.emit(Events.PLANNER_CHANGED);
+  }
+
   exportPrepared() {
     const { state, canExport, toast } = this.app;
     if (!canExport() || !this.hasCuts) return;
@@ -321,6 +475,7 @@ export class PrepFlow {
   // The cutting planes and the points of the line, in the scene.
   draw() {
     disposeGroup(this.group);
+    this.handles = [];
     const { state, planner, viewer } = this.app;
     if (!state.mesh) return;
     const marker = Math.max(0.12, viewer.radius * 0.006),
@@ -340,30 +495,19 @@ export class PrepFlow {
       const cut = this.cuts.get(region.id);
       if (!cut?.planes.length) continue;
       const active = region.id === planner.active;
-      // The planes span the marked region's height along the direction.
-      let low = Infinity,
-        high = -Infinity;
-      const base = state.basePositions,
-        p = new THREE.Vector3();
-      for (const f of region.faces)
-        for (let v = 0; v < 3; v++) {
-          const z = p.fromArray(base, f * 9 + v * 3).dot(d);
-          low = Math.min(low, z);
-          high = Math.max(high, z);
-        }
-      for (const plane of cut.planes) {
-        const origin = new THREE.Vector3(...plane.point),
-          along = new THREE.Vector3(...plane.along),
-          z0 = origin.dot(d),
-          corner = (t, z) =>
-            origin
-              .clone()
-              .addScaledVector(along, t)
-              .addScaledVector(d, z - z0),
-          a = corner(-0.8, low - 0.5),
-          b = corner(plane.lengthMm + 0.8, low - 0.5),
-          c = corner(plane.lengthMm + 0.8, high + 0.5),
-          e = corner(-0.8, high + 0.5);
+      // The planes span the marked region's height and the drawn line, or the cut's limits.
+      const frame = this.#frame(region, cut),
+        last = cut.planes.length - 1;
+      for (const [index, plane] of cut.planes.entries()) {
+        // The first and last stretches run on past the ends of the line.
+        const from = Math.max(frame.start, index === 0 ? -Infinity : plane.before) - plane.before,
+          to = Math.min(frame.end, index === last ? Infinity : plane.before + plane.lengthMm) - plane.before;
+        if (!(to > from)) continue;
+        const corner = (t, z) => new THREE.Vector3(...this.#planePoint(frame, plane, t, z)),
+          a = corner(from, frame.low),
+          b = corner(to, frame.low),
+          c = corner(to, frame.high),
+          e = corner(from, frame.high);
         const geometry = new THREE.BufferGeometry().setFromPoints([a, b, c, a, c, e]);
         const quad = new THREE.Mesh(
           geometry,
@@ -385,6 +529,32 @@ export class PrepFlow {
         this.group.add(edge);
       }
       if (active && !this.picking) for (const point of region.cut.points) dot(point, PLANE_COLOR);
+      // Handles on the four edges: drag one to set where the cut stops.
+      if (active && !cut.error && this.#limitsEditable()) {
+        const middleS = (frame.start + frame.end) / 2,
+          middleZ = (frame.low + frame.high) / 2,
+          add = (key, s, z, axis) => {
+            const plane = this.#planeAt(frame, s),
+              point = this.#planePoint(frame, plane, s - plane.before, z);
+            this.handles.push({ key, point, axis: axis ?? plane.along });
+            for (const [radius, color, order] of [
+              [marker * 2.1, PLANE_COLOR, 9],
+              [marker * 1.4, 0xffffff, 10],
+            ]) {
+              const mesh = new THREE.Mesh(
+                new THREE.SphereGeometry(radius, 16, 10),
+                new THREE.MeshBasicMaterial({ color, depthTest: false }),
+              );
+              mesh.position.fromArray(point);
+              mesh.renderOrder = order;
+              this.group.add(mesh);
+            }
+          };
+        add('low', middleS, frame.low, frame.d);
+        add('high', middleS, frame.high, frame.d);
+        add('start', frame.start, middleZ);
+        add('end', frame.end, middleZ);
+      }
       // Where the section drawing in the right panel is taken: the same window, in the model.
       const section =
         active && !this.picking && !cut.error && this.app.workflow?.current === 'guide-section'
@@ -513,6 +683,18 @@ export class PrepFlow {
     $('prep-pick').disabled = !editable && !picking;
     $('prep-pick').textContent = picking ? '完成拉線' : region.cut ? '重新拉線' : '拉線定平面';
     $('prep-remove').disabled = !editable || !region.cut;
+    const limits = region.cut?.limits;
+    $('prep-limits-reset').disabled = !editable || !limits;
+    $('prep-limits-value').textContent = !region.cut
+      ? ''
+      : limits
+        ? `已手動設定：${[
+            limits.lowMm !== null || limits.highMm !== null ? '高度' : '',
+            limits.startMm !== null || limits.endMm !== null ? '寬度' : '',
+          ]
+            .filter(Boolean)
+            .join('、')}`
+        : '高度與寬度：依標記範圍';
     document.querySelectorAll('[data-prep-offset]').forEach((b) => (b.disabled = !editable || !region.cut));
     const offset = $('prep-offset-slider');
     offset.disabled = !editable || !region.cut;
@@ -548,7 +730,7 @@ export class PrepFlow {
                     ? `${cut.error}`
                     : !cut?.cutVertices
                       ? '平面還沒碰到牙面。把「平面深度」滑桿往右拉（往牙齒內移），直到下方出現修磨深度。'
-                      : '④ 拉「平面深度」滑桿移動平面（「外／內」按鈕每次 0.05 mm），下方的截面圖、最大修磨深度與導引面高度會立即更新，數字變紅或黃表示不合適。調好後按「重新分析」更新右欄檢核表。';
+                      : '④ 拉「平面深度」滑桿移動平面（「外／內」按鈕每次 0.05 mm）。拖曳平面四邊的白色圓點可以調整修磨的高度與寬度；上下兩個圓點要先把模型轉到看得見平面正面的角度再拖。下方的截面圖、最大修磨深度、導引面高度與寬度會立即更新，數字變紅或黃表示不合適。調好後按「重新分析」更新右欄檢核表。';
     $('prep-hint').textContent = step;
     viewerTask(
       'prep',
@@ -617,7 +799,23 @@ export class PrepFlow {
     const { state } = this.app,
       { fraction, plane, at } = this.#section(cut),
       d = state.direction,
-      segments = sectionOutline(state.basePositions, region.faces, plane, d, at, 8);
+      segments = sectionOutline(state.basePositions, region.faces, plane, d, at, 8),
+      // The limits of the cut, as heights in this drawing; nothing is ground beyond them.
+      dir = plane.dir ?? d,
+      zAt = at[0] * dir[0] + at[1] * dir[1] + at[2] * dir[2],
+      tAt = at.reduce((s, x, k) => s + (x - plane.start[k]) * plane.along[k], 0),
+      inWidth = tAt >= (plane.t0 ?? -Infinity) && tAt <= (plane.t1 ?? Infinity),
+      yLow = (plane.z0 ?? -Infinity) - zAt,
+      yHigh = (plane.z1 ?? Infinity) - zAt,
+      // The part of a segment between the height limits, if any.
+      within = (s) => {
+        const [lo, hi] = s.y1 <= s.y2 ? [s, { x1: s.x2, y1: s.y2 }] : [{ x1: s.x2, y1: s.y2 }, s],
+          a = Math.max(lo.y1, yLow),
+          b = Math.min(hi.y1, yHigh);
+        if (!inWidth || a > b) return null;
+        const xAt = (y) => (hi.y1 === lo.y1 ? lo.x1 : lo.x1 + ((hi.x1 - lo.x1) * (y - lo.y1)) / (hi.y1 - lo.y1));
+        return { x1: xAt(a), y1: a, x2: hi.y1 === lo.y1 ? hi.x1 : xAt(b), y2: b };
+      };
     $('prep-section-position').value = String(Math.round(fraction * 100));
     const scale = SECTION_SCALE,
       x0 = SECTION_X0,
@@ -626,11 +824,13 @@ export class PrepFlow {
       Y = (y) => y0 - y * scale;
     node('rect', { x: 0, y: 0, width: X(0), height: H, class: 'section-tooth-side' });
     for (const s of segments) {
-      // What stands outside the plane within the marked region is ground away.
-      if (s.marked && (s.x1 > 0 || s.x2 > 0)) {
+      // What stands outside the plane within the marked region and the cut's limits is
+      // ground away.
+      const cutPart = s.marked ? within(s) : null;
+      if (cutPart && (cutPart.x1 > 0 || cutPart.x2 > 0)) {
         const clip = (xa, ya, xb, yb) => (xa > 0 ? [xa, ya] : [0, ya + ((0 - xa) / (xb - xa)) * (yb - ya)]),
-          [ax, ay] = clip(s.x1, s.y1, s.x2, s.y2),
-          [bx, by] = clip(s.x2, s.y2, s.x1, s.y1);
+          [ax, ay] = clip(cutPart.x1, cutPart.y1, cutPart.x2, cutPart.y2),
+          [bx, by] = clip(cutPart.x2, cutPart.y2, cutPart.x1, cutPart.y1);
         node('polygon', {
           points: `${X(0)},${Y(ay)} ${X(ax)},${Y(ay)} ${X(bx)},${Y(by)} ${X(0)},${Y(by)}`,
           class: 'section-removed',
@@ -644,7 +844,16 @@ export class PrepFlow {
         class: s.marked ? 'section-marked' : 'section-outline',
       });
     }
-    node('line', { x1: X(0), y1: 8, x2: X(0), y2: H - 26, class: 'section-plane' });
+    // The plane is drawn as far as it cuts.
+    if (inWidth)
+      node('line', {
+        x1: X(0),
+        y1: Math.max(8, Math.min(H - 26, Y(yHigh))),
+        x2: X(0),
+        y2: Math.min(H - 26, Math.max(8, Y(yLow))),
+        class: 'section-plane',
+      });
+    else node('text', { x: W / 2, y: 34, 'text-anchor': 'middle', class: 'section-label' }, '此截面在修磨寬度之外');
     // 1 mm scale bar and the direction of insertion.
     node('line', { x1: 14, y1: H - 14, x2: 14 + scale, y2: H - 14, class: 'section-scale' });
     node('text', { x: 14 + scale / 2, y: H - 18, 'text-anchor': 'middle', class: 'section-label' }, '1 mm');
@@ -656,6 +865,7 @@ export class PrepFlow {
   bind() {
     $('prep-pick').onclick = () => this.togglePicking();
     $('prep-remove').onclick = () => this.removeCut();
+    $('prep-limits-reset').onclick = () => this.resetLimits();
     document
       .querySelectorAll('[data-prep-offset]')
       .forEach((b) => (b.onclick = () => this.changeOffset(Number(b.dataset.prepOffset))));
